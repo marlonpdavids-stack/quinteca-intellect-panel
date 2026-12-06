@@ -23,9 +23,13 @@ _LOGGER = logging.getLogger(__name__)
 
 ONLINE_S = 150          # a panel is online if it reported in the last 2.5 minutes
 HEAL_AFTER_S = 180      # quiet this long: bring the dashboard back to the front
-HEAL_EVERY_S = 600      # at most one self-heal per panel every 10 minutes
+HEAL_EVERY_S = 300      # at most one self-heal per panel every 5 minutes (was 10: a missed heal left a panel dark too long)
 REPORT_EVERY_S = 300    # send the status to the portal every 5 minutes (straight away on a change)
 DEFAULT_PORTAL = "https://portal.quinteca.com"
+
+# Commands to a tablet go as high-priority pushes that don't wait (Android): without these, Android's battery saver
+# (Doze) can hold a push back for many minutes on a sleeping tablet, so the self-heal arrived late or not at all.
+URGENT = {"priority": "high", "ttl": 0}
 
 # Pushed to a tablet's Companion app by "Apply wall panel settings".
 WALL_SETTINGS = [
@@ -109,6 +113,8 @@ class PanelMonitor:
                 "id": pid, "name": p.get("name", ""), "status": self._status(p), "notify": p.get("notify", ""),
                 "ago": int(now - float(p.get("last") or 0)), "ver": p.get("ver", ""), "page": p.get("page", ""),
                 "ss": bool(p.get("ss")), "err": p.get("err", 0), "heals": p.get("heals", 0), "user": p.get("user", ""),
+                # Why a heal can't work, for the portal and the Wall panels page: not linked, an iPad, or the last push failed.
+                "linked": bool(p.get("notify")), "platform": self._platform(p), "healerr": p.get("healerr", ""),
                 **self._extra(p),
             })
         return sorted(out, key=lambda x: x["name"].lower())
@@ -177,6 +183,8 @@ class PanelMonitor:
             return {"ok": True}
         if p is None:
             return {"ok": False, "error": "Unknown panel"}
+        if act in ("apply", "wake") and self._platform(p) == "ios":
+            return {"ok": False, "error": "These commands only work on Android tablets. On an iPad, set Auto-Lock to Never and keep it on power."}
         if act == "link":
             n = str(body.get("notify", ""))
             p["notify"] = n if n in self.notify_targets() else ""
@@ -202,11 +210,19 @@ class PanelMonitor:
         await self._save(force=True)
         return {"ok": True}
 
-    async def _send(self, notify: str, message: str, data: dict) -> None:
+    async def _send(self, notify: str, message: str, data: dict) -> str:
+        """Send a command to a tablet's Companion app. Returns "" when sent, else the reason it wasn't."""
         try:
-            await self.hass.services.async_call("notify", notify, {"message": message, "data": data}, blocking=True)
+            await self.hass.services.async_call("notify", notify, {"message": message, "data": {**URGENT, **data}}, blocking=True)
+            return ""
         except Exception as err:  # noqa: BLE001 - a tablet that can't be reached must not break the loop
             _LOGGER.warning("Intellect: %s to %s failed: %s", message, notify, err)
+            return str(err)[:120] or type(err).__name__
+
+    @staticmethod
+    def _platform(p: dict) -> str:
+        ua = str(p.get("ua", ""))
+        return "ios" if re.search(r"iPad|iPhone|Macintosh.*Mobile|Home Assistant/.*iOS", ua) else "android" if "Android" in ua else ""
 
     # ---------- every minute ----------
     async def _tick(self, _now=None) -> None:
@@ -216,12 +232,13 @@ class PanelMonitor:
             quiet = now - float(p.get("last") or 0)
             background = quiet <= ONLINE_S and p.get("vis") is False
             # Self-heal: the dashboard has gone quiet or is behind another app. Bring it back.
-            if p.get("notify") and (quiet > HEAL_AFTER_S or background) and now - float(p.get("healed") or 0) > HEAL_EVERY_S:
+            # The wake-up commands only exist on Android; on an iPad they would just show up as notifications.
+            if p.get("notify") and self._platform(p) != "ios" and (quiet > HEAL_AFTER_S or background) and now - float(p.get("healed") or 0) > HEAL_EVERY_S:
                 p["healed"] = now
                 p["heals"] = int(p.get("heals") or 0) + 1
                 _LOGGER.info("Intellect: bringing %s panel back to the front", p.get("name"))
-                await self._send(p["notify"], "command_screen_on", {})
-                await self._send(p["notify"], "command_webview", {"command": "/" + PANEL_PATH})
+                err = await self._send(p["notify"], "command_screen_on", {}) or await self._send(p["notify"], "command_webview", {"command": "/" + PANEL_PATH})
+                p["healerr"] = err
         await self._save()
         await self.report()
 
