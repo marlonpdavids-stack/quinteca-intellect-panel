@@ -70,7 +70,7 @@ const SHADE_DC = ["shutter", "blind", "curtain", "shade", "awning", "window"];
 const SEC_BS = ["door", "window", "opening", "garage_door", "lock", "occupancy", "motion", "tamper"];
 const OFF = ["off", "unavailable", "unknown", "standby", "closed", "locked", "idle"];
 const KEY = "intellect_cfg";
-const VER = "1.32.2";
+const VER = "1.32.3";
 const GATE_OPEN_MS = 60000; // how long a gate shows "Open" after it is opened from the panel
 const HOLD_MS = 2000;
 // z = how much a tile and its contents are scaled, m = how wide its column is (small sizes keep a little more room so the text still fits)
@@ -2385,7 +2385,8 @@ class IntellectDashboard extends HTMLElement {
       const card = (p) => {
         const [st, cl] = ST[p.status] || [p.status, ""];
         const sel = `<select data-pll="${E(p.id)}"><option value="">Not linked</option>${T.map((t) => `<option value="${E(t)}" ${t === p.notify ? "selected" : ""}>${E(t.replace(/^mobile_app_/, "").replace(/_/g, " "))}</option>`).join("")}</select>`;
-        const info = [`last seen ${ago(p.ago)}`, p.ver && "v" + p.ver, p.battery != null && `battery ${p.battery}%${p.charging === false ? " (not charging)" : ""}`, p.heals && `${p.heals} self-heal${p.heals === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+        const info = [`last seen ${ago(p.ago)}`, p.ver && "v" + p.ver, p.battery != null && `battery ${p.battery}%${p.charging === false ? " (not charging)" : ""}`, p.heals && `${p.heals} self-heal${p.heals === 1 ? "" : "s"}`,
+          !p.notify && p.platform !== "ios" && "not linked, so Home Assistant can't wake it", p.platform === "ios" && "iPad: no remote wake, keep Auto-Lock on Never", p.healerr && `last wake failed: ${p.healerr}`].filter(Boolean).join(" · ");
         return sec(`<span class="pldot ${cl}"></span>${E(p.name)}`, `${st} · ${E(info)}`,
           row("Companion app", "the tablet's Home Assistant app, so settings can be pushed and the dashboard brought back", sel) +
           row("Wall settings", "keep screen on, 30 min screen timeout, always connected, open Intellect", `<button class="sbtn" data-s="pl|apply:${E(p.id)}" ${p.notify ? "" : "disabled"}>Apply wall panel settings</button>`) +
