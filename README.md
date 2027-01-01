@@ -28,19 +28,12 @@ If you also want KNX thermostats and KNX devices, the Home Assistant **KNX** int
 
 ## Set up a wall panel
 
-Wall panels show up in **Settings, Wall panels** (Home Assistant admins only). Every panel also becomes a Home Assistant device with a connectivity sensor, battery and last seen.
+1. On the tablet, install the Home Assistant app or the Quinteca app and sign in with the home's normal (non-admin) panel user. Open Intellect.
+2. On your own phone or computer, signed in as an admin, open Intellect, **Settings, Wall panels**. The tablet is under **New screens** within a few seconds.
+3. Press **Add**. The tablet shows a large number, so you know it is the right one. Choose a name and press **Save**.
 
-**A panel with the Home Assistant Companion app**
+Nothing is typed on the tablet. Phones and computers are listed apart under **Other devices**; they never alert and are never sent to the portal.
 
-1. In the Companion app sign in with a normal (non-admin) Home Assistant user. Settings, Companion app, Servers: **Persistent connection: Always**. Android Settings, Apps, Home Assistant: battery **Unrestricted**, and allow **Display over other apps**.
-2. In the app open `https://<your-home-assistant>/intellect?panel=Kitchen` (the name of the screen).
-3. In Intellect open **Settings, Wall panels**, choose the tablet under **Companion app**, and press **Apply wall settings**.
-
-**A panel with the Quinteca app**
-
-1. Install the Quinteca app and sign in with a normal (non-admin) Home Assistant user.
-2. The app opens `/intellect?panel=Kitchen&app=quinteca`, so the panel name is set. It appears in Settings, Wall panels within a minute.
-3. Press **Apply wall settings** there once.
-
-For the alert emails of Quinteca fill in the **Site code** and **Portal key** under Settings, Wall panels, Quinteca alerts.
-
+- **Show number** tells you which panel is which. **Replace tablet** gives a new tablet the name and history of the old one. **Remove** is final: a removed tablet goes back to New screens if Intellect is still open on it.
+- **Companion app:** Intellect links it by itself when exactly one app of the same user and model is registered. Otherwise it asks you to choose. For waking to work, set on the tablet: Settings, Companion app, Servers, **Persistent connection: Always**; Android Settings, Apps, Home Assistant: battery **Unrestricted** and **Display over other apps** allowed.
+- **Quinteca alerts:** fill in the **Site code** and **Portal key** once per home.

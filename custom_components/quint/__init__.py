@@ -4,10 +4,12 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from homeassistant.components import frontend, panel_custom
+import voluptuous as vol
+
+from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, OLD_PANEL_PATH, PANEL_PATH, STATIC_URL, STORE, VERSION
@@ -526,6 +528,18 @@ class QuintHeartbeatView(HomeAssistantView):
         return self.json(await self._mon.heartbeat(request.get("hass_user"), body))
 
 
+@websocket_api.websocket_command({vol.Required("type"): "intellect/screen", vol.Required("pid"): str})
+@callback
+def ws_screen(hass: HomeAssistant, connection, msg) -> None:
+    """The open page on a screen listens for its own number, a reload or a change. It gets nothing about other screens."""
+    mon = hass.data.get(DOMAIN, {}).get("panels")
+    if mon is None:
+        connection.send_error(msg["id"], "not_ready", "Intellect is not running")
+        return
+    connection.subscriptions[msg["id"]] = mon.listen(msg["pid"][:40], lambda ev: connection.send_message(websocket_api.event_message(msg["id"], ev)))
+    connection.send_result(msg["id"])
+
+
 class QuintPanelsView(HomeAssistantView):
     """Wall panels for Home Assistant admins: the list, and every button of the control page. Checked here on the server."""
 
@@ -537,7 +551,7 @@ class QuintPanelsView(HomeAssistantView):
         self._mon = monitor
 
     def _all(self) -> dict:
-        return {"panels": self._mon.listing(), "tablets": self._mon.notify_targets(), "portal": self._mon.portal_info()}
+        return {"panels": self._mon.listing(), "new": self._mon.new_screens(), "portal": self._mon.portal_info()}
 
     async def get(self, request):
         user = request.get("hass_user")
@@ -746,6 +760,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         data["panels"] = monitor
         hass.http.register_view(QuintHeartbeatView(monitor))
         hass.http.register_view(QuintPanelsView(monitor))
+        websocket_api.async_register_command(hass, ws_screen)
         hass.http.register_view(QuintUsersView(hass, store))
         hass.http.register_view(QuintVersionView(hass, updater))
         hass.http.register_view(QuintUpdateView(updater))

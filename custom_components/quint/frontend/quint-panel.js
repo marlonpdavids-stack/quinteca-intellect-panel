@@ -153,7 +153,7 @@ const SEC_BS = ["door", "window", "opening", "garage_door", "lock", "occupancy",
 const OFF = ["off", "unavailable", "unknown", "standby", "closed", "locked", "idle"];
 const KEY = "quint_cfg";
 const KD_MAX = 1000;   /* KNX devices that can be saved (the server keeps the same number) */
-const VER = "1.142.0";
+const VER = "1.143.0";
 const HOLD_MS = 1000;
 // z = how much a tile and its contents are scaled, m = how wide its column is (small sizes keep a little more room so the text still fits)
 const BELL_I = ic('<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>');
@@ -935,7 +935,13 @@ nav button.t.act .si{color:var(--c,#12151c);animation:pop .55s cubic-bezier(.3,1
 .svp.off{display:grid;place-items:center;color:#8d9ab8;font-size:13px;letter-spacing:3px;text-transform:uppercase;background:repeating-linear-gradient(45deg,rgba(255,255,255,.03) 0 8px,transparent 8px 16px)}
 .svf{display:flex;flex-direction:column;gap:3px;padding:0 4px}.svf b{font-size:14px}.svf small{font-size:12px;color:var(--mu)}
 .svf .sbtn{margin-top:6px;align-self:flex-start}
-.pldot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#8d9ab8}.pldot.ok{background:#4cd98a}.pldot.w{background:#f2b856}.pldot.b{background:#ef5b5b}
+.plp{border:1px solid var(--bd);border-radius:14px;background:rgba(255,255,255,.05);margin-bottom:8px;overflow:hidden}.plp.on{background:rgba(255,255,255,.08)}
+.plrow{display:flex;align-items:center;gap:6px 10px;width:100%;min-height:60px;padding:10px 16px;border:0;background:none;color:inherit;font:inherit;text-align:left;flex-wrap:wrap}button.plrow{cursor:pointer}.plrow i,.plfold i{font-style:normal;font-size:22px;opacity:.6;width:20px;text-align:center}
+.pln{flex:1;min-width:150px}.pln b{display:block;font-size:16px;font-weight:600}.pln small{display:block;color:var(--mu);font-size:12.5px;margin-top:2px}.plnum{font-size:26px;line-height:1;color:var(--ac);font-weight:700}
+.plb{padding:4px 14px 14px}.plnote{padding:10px 12px;margin:0 0 8px;border-radius:12px;background:rgba(242,184,86,.13);font-size:13.5px;line-height:1.5}.plnote.ok{background:rgba(255,255,255,.07)}.sbtn.plbad{background:#b93a3a}
+.plch{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 4px}.plch button{padding:10px 14px;border-radius:999px;border:1px solid var(--bd);background:rgba(255,255,255,.06);color:inherit;font:inherit;font-size:13.5px}.plch button.on{background:var(--ac);color:#000}
+.plfold{display:flex;align-items:center;gap:12px;width:100%;padding:0;min-height:30px;border:0;background:none;color:inherit;font:inherit;font-size:12px;letter-spacing:3px;text-transform:uppercase;font-weight:700;text-align:left}.plfold small{flex:1;text-align:right;letter-spacing:0;text-transform:none;font-weight:400;color:var(--mu);font-size:12px}.plfold[aria-expanded=true]{margin-bottom:14px}
+.pldot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#8d9ab8}.pldot.ok{background:#4cd98a}.pldot.w{background:#f2b856}.pldot.b{background:#ef5b5b}
 .amc{display:inline-flex;align-items:center;gap:9px;padding:9px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font-size:13px;color:#dfe5f1}
 .amc i{width:7px;height:7px;border-radius:50%;background:var(--ok)}.amc.warn{border-color:rgba(240,179,90,.5);background:rgba(240,179,90,.12);color:#ffd9a0}.amc.warn i{background:var(--warn)}.amc.bad{border-color:rgba(255,107,107,.5);background:rgba(255,107,107,.12);color:#ffc2c2}.amc.bad i{background:var(--bad)}
 .amo.c .clk2.big{color:rgba(238,241,246,.34);font-size:clamp(64px,10vw,130px)}.amo.c .ad3{margin-top:12px;font-size:12px;letter-spacing:5px;color:rgba(238,241,246,.2)}
@@ -1867,7 +1873,7 @@ class QuintDashboard extends HTMLElement {
   }
   _time() { return this._clock(); }
   connectedCallback() {
-    this._applyBg(); this._layout(); this._hInit(); this._pInit();
+    this._applyBg(); this._layout(); this._hInit(); this._scGone = false; this._pInit();
     if (typeof ResizeObserver !== "undefined") { this._ro = new ResizeObserver(() => this._layout()); this._ro.observe(this); }
     this._wrs = () => this._layout(); window.addEventListener("resize", this._wrs);
     this._qb = () => this._backJs(); window.quintBack = this._qb;
@@ -1894,7 +1900,7 @@ class QuintDashboard extends HTMLElement {
     this._ivV = setInterval(() => { try { this._voWakeTick(); } catch (e) {} try { this._voTimerTick(); } catch (e) {} try { this._voOrbTick(); } catch (e) {} }, 500);   /* the voice assistant has its own clock: a fault in another tick can never stop the listener */
     this._iv = setInterval(() => { const r = this.shadowRoot; this._tickClock(); const m = r.querySelector(".tm"); if (m) m.textContent = this._time(); }, 1000);
   }
-  disconnectedCallback() { clearInterval(this._ivP); clearInterval(this._ivV); if (this._pfVis) { document.removeEventListener("visibilitychange", this._pfVis); this._pfVis = null; } this._voWakeStop(); this._g2Stop(); this._cvStop(); this._hOff(); clearInterval(this._iv4); clearInterval(this._iv); clearInterval(this._iv2); clearInterval(this._iv3); clearInterval(this._iv5); clearInterval(this._iv6); clearInterval(this._iv7); clearInterval(this._nsi); this._wakeOff(); if (this._amb) this._ambHide(); if (this._actf) ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach((ev) => window.removeEventListener(ev, this._actf, true)); if (this._visf) document.removeEventListener("visibilitychange", this._visf); if (this._auf) ["pointerdown", "touchend", "click", "keydown"].forEach((ev) => window.removeEventListener(ev, this._auf, { capture: true })); window.removeEventListener("keydown", this._kd); if (this._ro) { this._ro.disconnect(); this._ro = null; } if (this._wrs) window.removeEventListener("resize", this._wrs); if (window.quintBack === this._qb) delete window.quintBack; Object.values(this._tsub || {}).forEach((p) => p.then((u) => u()).catch(() => {})); this._tsub = {}; this._conn = null; }
+  disconnectedCallback() { this._scGone = true; this._scDo({ do: "hide" }); if (this._scOff) { try { this._scOff(); } catch (e) {} this._scOff = null; } this._scConn = null; clearInterval(this._plT); this._plT = null; clearInterval(this._ivP); clearInterval(this._ivV); if (this._pfVis) { document.removeEventListener("visibilitychange", this._pfVis); this._pfVis = null; } this._voWakeStop(); this._g2Stop(); this._cvStop(); this._hOff(); clearInterval(this._iv4); clearInterval(this._iv); clearInterval(this._iv2); clearInterval(this._iv3); clearInterval(this._iv5); clearInterval(this._iv6); clearInterval(this._iv7); clearInterval(this._nsi); this._wakeOff(); if (this._amb) this._ambHide(); if (this._actf) ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"].forEach((ev) => window.removeEventListener(ev, this._actf, true)); if (this._visf) document.removeEventListener("visibilitychange", this._visf); if (this._auf) ["pointerdown", "touchend", "click", "keydown"].forEach((ev) => window.removeEventListener(ev, this._auf, { capture: true })); window.removeEventListener("keydown", this._kd); if (this._ro) { this._ro.disconnect(); this._ro = null; } if (this._wrs) window.removeEventListener("resize", this._wrs); if (window.quintBack === this._qb) delete window.quintBack; Object.values(this._tsub || {}).forEach((p) => p.then((u) => u()).catch(() => {})); this._tsub = {}; this._conn = null; }
   set panel(p) { this._title = (p && p.config && p.config.title) || "Intellect"; this._neon = (p && p.config && p.config.neon) || this._neon || null; }
   set narrow(n) { if (n === this._narrow) return; this._narrow = n; this._draw(true); }
   set route(r) {}
@@ -2277,6 +2283,7 @@ class QuintDashboard extends HTMLElement {
   }
   _input(e) {
     const t = e.target, d = t.dataset;
+    if (d.pln !== undefined) { if (this._plAdd) this._plAdd.name = t.value; return; }
     if (d.ta !== undefined && this._admin()) { this._c.tileAlpha = +t.value; this._applyTa(); return; }
     if (d.tzd && this._admin()) { this._c.tszd = { ...(this._c.tszd || {}), [d.tzd]: Math.max(50, Math.min(150, Math.round(+t.value))) }; this._applyTs(); const b = t.closest(".srow"); const l = b && b.querySelector("b.tzv"); if (l) l.textContent = this._c.tszd[d.tzd] + "%"; return; }
     if (d.bg && this._admin()) { this._c.bg = { ...(this._c.bg || {}), [d.bg]: +t.value }; this._applyBg(); }
@@ -2803,7 +2810,8 @@ class QuintDashboard extends HTMLElement {
     } catch (e) {} finally { this._kxBusy = false; }
   }
   /* ---------- wall panel: this device reports to Home Assistant, the admin controls the panels ---------- */
-  /* A device is a wall panel once it has a panel name (Settings, General, This device, or the address /intellect?panel=Kitchen). Phones never report. */
+  /* Every device says hello while Intellect is open on it. An admin turns it into a wall panel (Settings, Wall panels); its name lives in
+     Home Assistant. A name in the address (/intellect?panel=Kitchen) is only a suggestion for the admin. */
   _pname() { try { return localStorage.getItem("quint_pname") || ""; } catch (e) { return ""; } }
   _pid() {
     let v = ""; try { v = localStorage.getItem("quint_pid") || ""; if (!v) { v = "p" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); localStorage.setItem("quint_pid", v); } } catch (e) { v = "p-nostore"; }
@@ -2829,30 +2837,51 @@ class QuintDashboard extends HTMLElement {
     this._hbT0 = Date.now() + 5000 - 55e3;   /* the first report goes out 5 seconds after the page opened */
   }
   _hbTick() {
-    if (!this._pname() || !this._h || !this._h.callApi || this._hbBusy) return;
+    if (!this._h || !this._h.callApi || this._hbBusy) return;
+    if (this._h.connection && this._scConn !== this._h.connection && this._pid() !== "p-nostore") {
+      const c = (this._scConn = this._h.connection); if (this._scOff) { try { this._scOff(); } catch (e) {} this._scOff = null; }
+      c.subscribeMessage((ev) => this._scDo(ev), { type: "intellect/screen", pid: this._pid() }).then((off) => { if (this._scGone) off(); else this._scOff = off; }).catch(() => {});
+    }
     if (Date.now() - (this._hbT0 || 0) >= 55e3) this._hb();
   }
+  /* what Home Assistant asks this screen: show its number, hide it, or look again whether it is a panel */
+  _scDo(ev) {
+    if (!ev) return;
+    if (ev.do === "check") { this._hbT0 = 0; return; }
+    clearTimeout(this._scT); if (this._scEl) { this._scEl.remove(); this._scEl = null; }
+    if (ev.do !== "number") return;
+    try { this._wake(); } catch (e) {}
+    const el = (this._scEl = document.createElement("div")), own = this._v.p === "settings" && this._v.tab === "panels";
+    if (own) { this._scEl = null; return; }   /* the admin is looking at the Wall panels page on this very screen */
+    el.style.cssText = "position:fixed;inset:0;z-index:2147483000;display:grid;place-content:center;justify-items:center;gap:2vmin;background:#0b0f18;color:#fff;font-family:inherit;text-align:center;padding:5vmin";
+    const t = (txt, css) => { const d = document.createElement("div"); d.textContent = txt; d.style.cssText = css; el.appendChild(d); };
+    t(ev.name || "Is this the one?", "font-size:6vmin;font-weight:600"); t(String(ev.n), "font-size:44vmin;line-height:1;font-weight:700;letter-spacing:.02em;color:#e8c98c"); t("Tap to close", "font-size:3vmin;opacity:.6");
+    el.addEventListener("click", () => this._scDo({ do: "hide" })); document.body.appendChild(el);
+    this._scT = setTimeout(() => this._scDo({ do: "hide" }), (ev.secs || 90) * 1000);
+  }
   async _hb() {
-    const name = this._pname(); if (!name || !this._h || !this._h.callApi) return;
+    if (!this._h || !this._h.callApi || this._pid() === "p-nostore") return;
     this._hbT0 = Date.now(); this._hbBusy = true;
     this._perrs = (this._perrs || []).filter((t) => Date.now() - t < 300e3);
-    const body = { pid: this._pid(), name, app: this._papp(), src: "page", ver: VER, page: this._v.p || "", vis: !document.hidden, ss: false, err: this._perrs.length, ua: navigator.userAgent };
+    const body = { pid: this._pid(), name: this._pname(), sw: Math.min(screen.width || 0, screen.height || 0), app: this._papp(), src: "page", ver: VER, page: this._v.p || "", vis: !document.hidden, ss: false, err: this._perrs.length, ua: navigator.userAgent };
     try { if (navigator.getBattery) { const b = await navigator.getBattery(); body.battery = Math.round(b.level * 100); body.charging = !!b.charging; } } catch (e) {}
     try {
       const r = await this._h.callApi("POST", "quint/heartbeat", body);
-      this._hbRes = { ok: !!(r && r.ok), at: Date.now(), msg: r && r.ok ? "" : (r && r.error) || "Home Assistant did not accept the report" };
-      if (r && r.ok && r.name && r.name !== name) { try { localStorage.setItem("quint_pname", r.name); } catch (e) {} }
+      this._hbRes = { ok: !!(r && r.ok), panel: !!(r && r.panel), name: (r && r.name) || "", at: Date.now(), msg: r && r.ok ? "" : (r && r.error) || "Home Assistant did not accept the report" };
       if (r && r.cmd === "reload") location.reload();
     } catch (e) { this._hbRes = { ok: false, at: Date.now(), msg: (e && (e.body && e.body.message || e.message || e.error || e.status_code)) || "could not reach Home Assistant" }; }
     this._hbBusy = false;
     if (this._v.p === "settings" && this._v.tab === "general") this._draw(true);
   }
   async _plLoad(action) {
-    try { this._pl = action ? await this._h.callApi("POST", "quint/panels", action) : await this._h.callApi("GET", "quint/panels"); if (this._pl && this._pl.ok === false && this._pl.error) this._toast(this._pl.error); }
+    const was = this._plSig; let res = null;
+    try { res = this._pl = action ? await this._h.callApi("POST", "quint/panels", action) : await this._h.callApi("GET", "quint/panels"); if (res && res.ok === false && res.error) this._toast(res.error); }
     catch (e) { this._pl = { error: "Update Intellect and restart Home Assistant to use wall panels." }; }
     this._plAt = Date.now();
-    const R = this.shadowRoot, ae = R && R.activeElement;
-    if (!(ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && this._v.tab === "panels")) this._draw(true);
+    this._plSig = JSON.stringify(this._pl, (k, v) => (["ago", "page_ago", "last"].includes(k) ? Math.floor(v / 60) : v));   /* only draw when something a person can see changed */
+    const ae = this.shadowRoot && this.shadowRoot.activeElement, typing = ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && this._v.tab === "panels";
+    if (action || (this._plSig !== was && !typing)) this._draw(true);
+    return res;
   }
   /* a button of the Wall panels page: "cmd:<id>:<command>", "link:<id>", "forget:<id>", "report:", "refresh:", "save:", "clear:" */
   _plAct(v) {
@@ -2861,7 +2890,18 @@ class QuintDashboard extends HTMLElement {
     if (k === "clear") return this._plLoad({ action: "portal", site: "", clear: true });
     if (k === "report") return this._plLoad({ action: "report" }).then(() => this._toast("Sent"));
     if (k === "refresh") return this._plLoad();
-    if (k === "forget") { if (this._plSure !== id) { this._plSure = id; this._toast("Press Forget again to remove this panel"); setTimeout(() => { if (this._plSure === id) this._plSure = ""; }, 4000); return; } this._plSure = ""; return this._plLoad({ action: "forget", id }); }
+    if (k === "open") { this._plOpen = this._plOpen === id ? "" : id; this._plMore = ""; this._plRep = ""; this._plSure = ""; return this._draw(true); }
+    if (k === "more") { this._plMore = this._plMore === id ? "" : id; return this._draw(true); }
+    if (k === "sec") { this._plSec = { ...(this._plSec || {}), [id]: !(this._plSec || {})[id] }; return this._draw(true); }
+    if (k === "number") return this._plLoad({ action: "number", id });
+    if (k === "pick") { const x = ((this._pl && this._pl.new) || []).find((y) => y.id === id) || {}; this._plAdd = { id, name: x.sug || "" }; return this._plLoad({ action: "number", id }); }
+    if (k === "cancel") { const a = this._plAdd; this._plAdd = null; return a ? this._plLoad({ action: "hide", id: a.id }) : this._draw(true); }
+    if (k === "room") { if (this._plAdd) this._plAdd.name = String(v).slice(5); return this._draw(true); }
+    if (k === "add") { const a = this._plAdd; if (!a || this._plSaving) return; this._plSaving = true; return this._plLoad({ action: "add", id: a.id, name: a.name }).then((r) => { this._plSaving = false; if (r && r.ok) { this._plAdd = null; this._plOpen = a.id; this._toast(a.name + " added"); this._plPoll(); } this._draw(true); }); }
+    if (k === "rename") { const t = this.shadowRoot.querySelector("[data-plr]"); return t && this._plLoad({ action: "rename", id, name: t.value }).then((r) => { if (r && r.ok) this._toast("Saved"); }); }
+    if (k === "rep") { this._plRep = this._plRep === id ? "" : id; return this._draw(true); }
+    if (k === "with") return this._plLoad({ action: "replace", id, with: cmd }).then((r) => { if (r && r.ok) { this._plRep = ""; this._plOpen = cmd; this._toast("Tablet replaced"); this._plPoll(); } this._draw(true); });
+    if (k === "forget") { if (this._plSure !== id) { this._plSure = id; this._draw(true); setTimeout(() => { if (this._plSure === id) { this._plSure = ""; this._draw(true); } }, 5000); return; } this._plSure = ""; return this._plLoad({ action: "forget", id }); }
     if (k === "cmd") {
       const args = cmd === "brightness" ? { level: +((this.shadowRoot.querySelector(`[data-plb="${id}"]`) || {}).value || 100) } : {};
       this._plMsg = { ...(this._plMsg || {}), [id]: "Sending…" }; this._draw(true);
@@ -3970,9 +4010,7 @@ class QuintDashboard extends HTMLElement {
     if (d.sel) { const [dom, srv, key] = d.sel.split("|"); this._cs(dom, srv, { entity_id: d.e, [key]: t.value }); }
     if (adm && d.dd && this._dlg) { this._dlg[d.dd] = t.value; if (d.dd === "dom") this.shadowRoot.getElementById("cc-list").innerHTML = this._opts(t.value); if (d.dd === "secpre") { const nm = this.shadowRoot.getElementById("cc-name"), pr = this._secPresets().find((x) => x[0] === t.value); this._dlg.nm = nm ? nm.value : ""; this._dlg.secp = pr ? { ...pr[2] } : null; this._draw(true); } else if (d.dd === "mode" || d.dd === "tap" || d.dd === "place") this._draw(true); }
     if (adm && d.uname !== undefined) { this._c.name = t.value; this._save(); this._draw(true); }
-    if (d.pname !== undefined) { const n = t.value.replace(/[\u0000-\u001f<>"']/g, "").trim().slice(0, 40); try { if (n) localStorage.setItem("quint_pname", n); else localStorage.removeItem("quint_pname"); } catch (e) {} this._hbT0 = 0; this._hbRes = null; if (n) this._hb(); this._draw(true); return; }
-    if (adm && d.pll !== undefined) { this._plLoad({ action: "link", id: d.pll, notify: t.value }); return; }
-    if (adm && d.plr !== undefined) { this._plLoad({ action: "rename", id: d.plr, name: t.value }); return; }
+    if (adm && d.pll !== undefined) { this._plLoad({ action: "link", id: d.pll, notify: t.value }).then(() => this._plPoll()); return; }
   }
 
   /* ---------- cards ---------- */
@@ -7336,7 +7374,7 @@ class QuintDashboard extends HTMLElement {
       sec("This device", "saved on this device only",
         row("Screen layout", `Detected: ${this._auto || "–"} · ${this._w || 0}px wide`, `<select data-devsel="1">${[["auto", "Auto"], ["phone", "Phone"], ["tablet", "Tablet"], ["desktop", "Desktop / wall panel"]].map(([v, l]) => `<option value="${v}" ${dv === v ? "selected" : ""}>${l}</option>`).join("")}</select>`) +
         row("Fullscreen", "hide the Home Assistant sidebar", tg(localStorage.getItem("quint_full") === "1", 'data-tog="full:0"')) +
-        row("Wall panel name", !this._pname() ? "not a wall panel: give a wall screen a name (e.g. Kitchen) so it reports to Home Assistant. Leave empty on phones" : !this._hbRes ? "reporting…" : this._hbRes.ok ? `reported to Home Assistant at ${new Date(this._hbRes.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · ${({ quinteca: "Quinteca app", companion: "Companion app" })[this._papp()] || "web browser"}` : `report failed: ${E(String(this._hbRes.msg))}`, `<input type="text" data-pname value="${E(this._pname())}" placeholder="Kitchen" maxlength="40">`));
+        row("Wall panel", "screens are added and named in Settings, Wall panels", `<span>${!this._hbRes ? "Checking…" : !this._hbRes.ok ? E(String(this._hbRes.msg)) : this._hbRes.panel ? "This screen is <b>" + E(this._hbRes.name) + "</b>" : "No"}</span>`));
     } else if (tab === "h3d") {
       const o = this._h3d(), n = this._neon || {}, inst = this._h3dInst(), pro = this._h3dPro(), zones = this._h3dZones(), PR = { time_travel: "time_travel", camera_wall: "camera_cockpit", director: "camera_cockpit" };
       const on = (k) => (PR[k] && (o[k] === null || o[k] === undefined) ? pro.has(PR[k]) : !!o[k]);
@@ -7714,38 +7752,54 @@ class QuintDashboard extends HTMLElement {
         row("Reload open screens", "always on: every open Intellect screen reloads itself after the restart", '<b>On</b>')) +
       sec("How it works", "", '<div class="lbl" style="padding:6px 4px 12px">You publish the new version on GitHub (a release is created automatically when the version number changes). HACS notices it within about two hours; <b>Check now</b> asks HACS right away. Intellect then installs it, restarts Home Assistant and every open screen reloads itself. The two switches are saved right away.</div>');
     } else if (tab === "panels") {
-      if ((!this._pl || Date.now() - (this._plAt || 0) > 30e3) && !this._plBusy) { this._plBusy = true; this._plAt = Date.now(); this._plLoad().then(() => { this._plBusy = false; }); }
-      clearTimeout(this._plT); this._plT = setTimeout(() => { if (this._v.p === "settings" && this._v.tab === "panels") this._plLoad(); }, 31e3);
-      const P = this._pl || {}, L = P.panels || [], T = P.tablets || [], po = P.portal || {};
-      const ago = (s) => s >= 999999 ? "never" : s < 90 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
-      const ST = { online: ["Online", "ok"], error: ["Problem on the screen", "w"], background: ["Intellect is behind another app", "w"], offline: ["Offline", "b"] };
-      const APP = { quinteca: "Quinteca app", companion: "Home Assistant Companion app", "": "Web browser" };
-      const B = (p, cmd, label) => (p.caps || []).includes(cmd) ? `<button class="sbtn" data-s="pl|cmd:${E(p.id)}:${cmd}">${label}</button>` : "";
-      const card = (p) => {
-        const [st, cl] = ST[p.status] || [p.status, ""];
-        const info = [`last seen ${ago(p.ago)}`, p.ver && "Intellect " + p.ver, p.battery != null && `battery ${p.battery}%${p.charging === true ? " (charging)" : p.charging === false ? " (not charging)" : ""}`, p.heals && `${p.heals} self-heal${p.heals === 1 ? "" : "s"} this outage`, p.frozen && "the page is frozen", p.ss && "screensaver on"].filter(Boolean).join(" · ");
-        const sel = p.app === "companion" ? row("Companion app", "the tablet's Home Assistant app on this panel; Home Assistant sends it the commands", `<select data-pll="${E(p.id)}"><option value="">Not linked</option>${T.map((t) => `<option value="${E(t)}" ${t === p.notify ? "selected" : ""}>${E(t.replace(/^mobile_app_/, "").replace(/_/g, " "))}</option>`).join("")}</select>`) : "";
-        const btns = [B(p, "wake", "Wake"), B(p, "show", "Show Intellect"), B(p, "reload", "Reload"), B(p, "restart", "Restart app"), B(p, "apply", "Apply wall settings")].join("");
-        const br = (p.caps || []).includes("brightness") ? row("Brightness", "screen brightness of the panel", `<div style="display:flex;gap:8px;align-items:center"><input type="range" min="0" max="100" value="100" data-plb="${E(p.id)}"><button class="sbtn" data-s="pl|cmd:${E(p.id)}:brightness">Set</button></div>`) : "";
-        const msg = this._plStatus(p);
-        return sec(`<span class="pldot ${cl}"></span>${E(p.name)}`, `${st} · ${E(APP[p.app] || APP[""])}`,
-          `<div class="lbl" style="padding:2px 4px 8px">${E(info)}</div>` + (p.why && p.status !== "online" ? `<div class="lbl" style="padding:0 4px 8px;color:#f2b856">Cannot be woken: ${E(p.why)}</div>` : "") +
-          sel + (btns ? row("Control", "wake the screen and bring Intellect to the front, or reload the page", `<div style="display:flex;gap:8px;flex-wrap:wrap">${btns}</div>`) : "") + br +
-          (msg ? `<div class="lbl" style="padding:4px 4px 8px">${E(msg)}</div>` : "") +
-          row("Name", "also the name of the Home Assistant device", `<input type="text" data-plr="${E(p.id)}" value="${E(p.name)}" maxlength="40">`) +
-          row("Forget", "remove this panel and its Home Assistant device", `<button class="sbtn" data-s="pl|forget:${E(p.id)}">${this._plSure === p.id ? "Press again to remove" : "Forget"}</button>`));
+      if ((!this._pl || Date.now() - (this._plAt || 0) > 10e3) && !this._plBusy) { this._plBusy = true; this._plAt = Date.now(); this._plLoad().then(() => { this._plBusy = false; }); }
+      if (!this._plT) this._plT = setInterval(() => { if (this._v.p !== "settings" || this._v.tab !== "panels") { clearInterval(this._plT); this._plT = null; } else if (!document.hidden && !this._plSaving) this._plLoad(); }, 4000);   /* the list follows by itself */
+      const P = this._pl || {}, L = P.panels || [], N = P.new || [], po = P.portal || {}, me = this._pid(), A = this._plAdd, open = this._plSec || {};
+      const ago = (s) => s >= 999999 ? "never" : s < 150 ? "now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+      const ST = { online: ["Online", "ok"], error: ["Problem on the screen", "w"], background: ["Behind another app", "w"], offline: ["Offline", "b"] };
+      const APP = { quinteca: "Quinteca app", companion: "Companion app", "": "Browser" }, KIND = { tablet: "Tablet", phone: "Phone", computer: "Computer" };
+      const btn = (act, label, cls) => `<button class="sbtn ${cls || ""}" data-s="pl|${E(act)}">${label}</button>`;
+      const num = (n) => `<b class="plnum">${n}</b>`;
+      /* only what is missing on this panel, one step at a time */
+      const help = (p) => {
+        if (p.app === "companion" && p.platform !== "ios" && !p.linked) return (p.apps || []).length
+          ? row("Which app is this?", "choose the tablet, so Intellect can wake it", `<select data-pll="${E(p.id)}"><option value="">Choose…</option>${p.apps.map((t) => `<option value="${E(t.notify)}">${E(t.name || t.notify)}${t.model ? " · " + E(t.model) : ""}</option>`).join("")}</select>`)
+          : `<div class="plnote">Home Assistant has no app registered for <b>${E(p.user)}</b> on this tablet, so it cannot be woken. Close the Home Assistant app on it, open it again and allow notifications.</div>`;
+        if (p.linked && p.app === "companion" && ["noanswer", "failed"].includes((p.lc || {}).state)) return '<div class="plnote">Linked, but it did not answer. On the tablet, open the Home Assistant app, then Settings, Companion app, Servers: <b>Persistent connection: Always</b>. In Android Settings, Apps, Home Assistant: allow <b>Display over other apps</b> and set the battery to <b>Unrestricted</b>.</div>';
+        return p.why && p.status !== "online" ? `<div class="plnote">${E(p.why)}</div>` : "";
       };
-      const guide = (h, l) => `<div class="lbl" style="padding:6px 4px 4px"><b>${h}</b></div><div class="lbl" style="padding:0 4px 12px;line-height:1.6">${l.map((x, i) => `${i + 1}. ${x}`).join("<br>")}</div>`;
-      body = (P.error ? sec("Wall panels", "", `<div class="lbl" style="padding:6px 4px 12px">${E(P.error)}</div>`) : "") +
-        (!this._pl ? sec("Wall panels", "loading…", "") : !L.length ? sec("Wall panels", "none yet", '<div class="lbl" style="padding:6px 4px 12px">A wall screen shows up here once it has a <b>panel name</b>. Give it one in Settings, General, This device, or open Intellect on it with <b>/intellect?panel=Kitchen</b>. Phones should have no panel name. It appears here within a minute. Every panel also becomes a Home Assistant device with a connectivity sensor, battery and last seen.</div>') : L.map(card).join("")) +
-        sec("Quinteca alerts", po.status ? `portal: ${E(po.status)}${po.last != null ? " · sent " + ago(po.last) : ""}` : "send panel health to the Quinteca portal",
-          row("Site code", "the client code, e.g. 222DAVI", `<input type="text" data-pls value="${E(po.site || "")}" placeholder="222DAVI" autocomplete="off">`) +
-          row("Portal key", po.key ? "a key is saved; paste a new one to replace it" : "from the portal: Infrastructure, client, Wall panels, Create key", `<input type="password" data-plk value="" placeholder="${po.key ? "•••••• (saved)" : "paste the key"}" autocomplete="new-password">`) +
-          `<div class="btns"><button class="pri" data-s="pl|save:">Save</button><button data-s="pl|report:">Send now</button><button data-s="pl|refresh:">Refresh</button>${po.key ? '<button data-s="pl|clear:">Remove key</button>' : ""}</div>`) +
-        sec("Set up a panel", "once per wall screen",
-          guide("Quinteca app", ["Install the Quinteca app and sign in with a normal (non-admin) Home Assistant user.", "Open Intellect in it. The app opens <b>/intellect?panel=Kitchen&amp;app=quinteca</b> so the screen gets its name.", "Allow the app to run in the background and to show over other apps; the app asks for it."]) +
-          guide("Home Assistant Companion app", ["Sign in with a normal (non-admin) user. Settings, Companion app, Servers: <b>Persistent connection: Always</b> (the Minimal version has only this way, and it is always on).", "Android Settings, Apps, Home Assistant: battery <b>Unrestricted</b>, and allow <b>Display over other apps</b>.", "Make the screen stay on: Android Settings, Display, and press <b>Apply wall settings</b> here once the tablet is linked.", "Open <b>/intellect?panel=Kitchen</b> in the app (or set the panel name in Settings, General, This device), then choose the tablet under <b>Companion app</b> above.", "Samsung tablets: Settings, Lock screen, Screen lock type, None; Battery, Background usage limits, Never sleeping apps, add Home Assistant. In the app, Manage sensors: turn on Battery level and Battery state."]) +
-          '<div class="lbl" style="padding:0 4px 12px">The Companion app has no command to restart itself; that button only exists for the Quinteca app. An iPad cannot be woken remotely: set Auto-Lock to Never and keep it on power.</div>');
+      const panel = (p) => {
+        const [st, cl] = ST[p.status] || [p.status, ""], on = this._plOpen === p.id, msg = this._plStatus(p);
+        const head = `<button class="plrow" data-s="pl|open:${E(p.id)}" aria-expanded="${on}"><span class="pldot ${cl}"></span><span class="pln"><b>${E(p.name)}</b><small>${st} · ${APP[p.app] || APP[""]}${p.status === "online" ? "" : " · last seen " + ago(p.ago)}${p.id === me ? " · this screen" : ""}</small></span>${p.num ? num(p.num) : ""}<i>${on ? "−" : "+"}</i></button>`;
+        if (!on) return `<div class="plp">${head}</div>`;
+        const B = (cmd, label) => (p.caps || []).includes(cmd) ? btn(`cmd:${p.id}:${cmd}`, label) : "", more = this._plMore === p.id, rep = this._plRep === p.id, T = N.filter((x) => x.kind !== "computer" && x.ago < 150);
+        return `<div class="plp on">${head}<div class="plb">${help(p)}${msg && (p.lc || {}).state !== "failed" && !(help(p) && (p.lc || {}).state === "noanswer") ? `<div class="plnote ok">${E(msg)}</div>` : ""}` +
+          row("Name", "", `<input type="text" data-plr="${E(p.id)}" value="${E(p.name)}" maxlength="40">${btn("rename:" + p.id, "Save")}`) +
+          `<div class="sbtns">${btn("number:" + p.id, "Show number")}${btn("rep:" + p.id, rep ? "Cancel replace" : "Replace tablet")}${btn("forget:" + p.id, this._plSure === p.id ? "Tap again to remove" : "Remove", this._plSure === p.id ? "plbad" : "")}${btn("more:" + p.id, more ? "Less" : "More")}</div>` +
+          (rep ? `<div class="plnote">${T.length ? `Which tablet takes over <b>${E(p.name)}</b>? It keeps the name and history.` : "Open Intellect on the new tablet. It appears here in a few seconds."}</div>` + T.map((x) => scr(x, `<span class="sbtns">${btn("number:" + x.id, "Number")}${btn(`with:${p.id}:${x.id}`, "Use this", "pri2")}</span>`)).join("") : "") +
+          (more ? `<div class="sbtns" style="margin-top:10px">${B("wake", "Wake")}${B("show", "Show Intellect")}${B("reload", "Reload")}${B("restart", "Restart app")}${B("apply", "Apply wall settings")}</div>` +
+            ((p.caps || []).includes("brightness") ? row("Brightness", "", `<input type="range" min="0" max="100" value="100" data-plb="${E(p.id)}">${btn(`cmd:${p.id}:brightness`, "Set")}`) : "") +
+            `<div class="lbl" style="padding:8px 4px 0">${E([p.model, "user " + p.user, p.ver && "Intellect " + p.ver, p.battery != null && `battery ${p.battery}%${p.charging ? " (charging)" : ""}`, p.heals && `${p.heals} self-heal${p.heals === 1 ? "" : "s"}`].filter(Boolean).join(" · "))}</div>` : "") + `</div></div>`;
+      };
+      const scr = (x, ctl) => `<div class="plrow"><span class="pldot ${x.ago < 150 ? "ok" : ""}"></span><span class="pln"><b>${E(x.model || KIND[x.kind])}${x.id === me ? " (this screen)" : ""}</b><small>${[x.model && KIND[x.kind], APP[x.app], E(x.user), x.ago < 150 ? "active now" : "seen " + ago(x.ago)].filter(Boolean).join(" · ")}</small></span>${x.num ? num(x.num) : ""}${ctl}</div>`;
+      const fresh = (x) => {
+        if (!A || A.id !== x.id) return `<div class="plp">${scr(x, btn("pick:" + x.id, "Add", "pri2"))}</div>`;
+        const used = new Set(L.map((p) => p.name.toLowerCase())), rooms = (this._c.rooms || []).map((q) => q.name).filter((n) => n && !used.has(String(n).toLowerCase()) && !String(n).includes("|")).slice(0, 24);
+        return `<div class="plp on">${scr(x, "")}<div class="plb"><div class="plnote">${x.num ? `The screen on the wall now shows <b>${x.num}</b>. Is it the right one? Then give it a name.` : x.id === me ? "This is the screen you are using now." : "Give it a name."}</div>` +
+          row("Name", "", `<input type="text" data-pln value="${E(A.name)}" placeholder="Hallway" maxlength="40">`) +
+          (rooms.length ? `<div class="plch">${rooms.map((n) => `<button class="${n === A.name ? "on" : ""}" data-s="pl|${E("room:" + n)}">${E(n)}</button>`).join("")}</div>` : "") +
+          `<div class="btns"><button data-s="pl|cancel:">Cancel</button><button class="pri" data-s="pl|add:">${this._plSaving ? "Saving…" : "Save"}</button></div></div></div>`;
+      };
+      const tabl = N.filter((x) => x.kind === "tablet"), oth = N.filter((x) => x.kind !== "tablet"), fold = (k, t, note, html) => `<div class="ssec"><button class="plfold" data-s="pl|sec:${k}" aria-expanded="${!!open[k]}"><span>${t}</span><small>${note}</small><i>${open[k] ? "−" : "+"}</i></button>${open[k] ? html : ""}</div>`;
+      const set = !!(po.site && po.key), alerts = row("Site code", "the client code, e.g. 222DAVI", `<input type="text" data-pls value="${E(po.site || "")}" placeholder="222DAVI" autocomplete="off">`) +
+        row("Portal key", po.key ? "a key is saved; paste a new one to replace it" : "from the portal: Infrastructure, client, Wall panels, Create key", `<input type="text" data-plk value="" placeholder="${po.key ? "•••••• (saved)" : "paste the key"}" autocomplete="off" spellcheck="false">`) +
+        `<div class="btns"><button class="pri" data-s="pl|save:">Save</button><button data-s="pl|report:">Send now</button>${po.key ? '<button data-s="pl|clear:">Remove key</button>' : ""}</div>`;
+      const pnote = set ? E(po.status || "") + (po.last != null ? " · sent " + ago(po.last) : "") : "not set up yet";
+      body = P.error ? sec("Wall panels", "", `<div class="lbl" style="padding:6px 4px 12px">${E(P.error)}</div>`) : !this._pl ? sec("Wall panels", "loading…", "") :
+        (L.length ? sec("Your panels", `${L.filter((p) => p.status === "online").length} of ${L.length} online`, L.map(panel).join("")) : "") +
+        sec("New screens", tabl.length ? "tap Add to make one a wall panel" : "", tabl.length ? tabl.map(fresh).join("") : '<div class="lbl" style="padding:6px 4px 12px">Open Intellect on the tablet. It appears here in a few seconds.</div>') +
+        (oth.length ? fold("oth", "Other devices", `${oth.length} phone${oth.length === 1 ? "" : "s"} or computers`, oth.map(fresh).join("")) : "") +
+        (set ? fold("al", "Quinteca alerts", pnote, alerts) : sec("Quinteca alerts", pnote, alerts));
     } else if (tab === "access") {
       this._loadUsers();
       const U = this._normUsers(), sel = new Set(c.lockUsers || []);

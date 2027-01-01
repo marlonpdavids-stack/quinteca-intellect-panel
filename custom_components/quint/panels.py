@@ -7,12 +7,15 @@ One monitor for every panel. Only the part that sends commands differs, and ther
   heartbeat (and over its own connection), then confirms them. Only a fixed list of commands exists.
 * CompanionSender: the Home Assistant Companion app. Commands go out as notification commands (high priority, ttl 0).
 
-A device is a wall panel only once it has been given a panel name on the device. Phones never report.
+Every device that has Intellect open says hello and is kept in a short list of new screens. It becomes a wall panel only
+when an admin adds it (Settings, Wall panels). A new screen is nothing else: no alerts, no self-heal, no entities, and it is
+never sent to the portal. The name of a panel lives here, never on the device, so a device cannot name or add itself.
 Panel control is for Home Assistant admins only and is NOT offered to the AI (MCP) tools.
 """
 from __future__ import annotations
 
 import logging
+import random
 import re
 import time
 import uuid
@@ -29,6 +32,9 @@ REPORT_EVERY_S = 300  # to the portal every 5 minutes, and straight away when a 
 CMD_WAIT_S = 60       # after this long a command counts as "no answer"
 CMD_TTL_S = 300       # a command the app never took is dropped after 5 minutes
 MAX_PANELS = 20
+MAX_NEW = 30          # new screens kept at most
+NEW_KEEP_S = 86400    # a new screen not heard from for a day is dropped
+IDENT_S = 90          # how long a screen shows its number
 DEFAULT_PORTAL = "https://portal.quinteca.com"
 
 APPS = ("quinteca", "companion")
@@ -92,6 +98,25 @@ def detect_app(ua: str, given: str = "") -> str:
     if "Home Assistant/" in ua or "HomeAssistant" in ua:
         return "companion"
     return ""
+
+
+def detect_model(ua: str) -> str:
+    """The model in an Android user agent ("SM-X210"), or "" when it is not there (newer browsers only say "K")."""
+    m = re.search(r"Android [\d.]+; (?:[a-z]{2}-[a-zA-Z]{2}; )?([^;)]+)", str(ua or ""))
+    v = re.sub(r"\s*Build/.*$", "", m.group(1)).strip() if m else ""
+    return "" if v in ("K", "wv") else _clean_name(v)
+
+
+def detect_kind(ua: str, width) -> str:
+    """tablet, phone or computer. width: the short side of the screen in css pixels."""
+    ua, w = str(ua or ""), _num(width, 0, 20000)
+    if re.search(r"iPad|Macintosh.*Mobile", ua):
+        return "tablet"
+    if "iPhone" in ua:
+        return "phone"
+    if "Android" in ua:
+        return ("tablet" if w >= 550 else "phone") if w else ("phone" if " Mobile" in ua else "tablet")
+    return "computer"
 
 
 # ---------------------------------------------------------------- senders
@@ -190,7 +215,9 @@ class PanelMonitor:
         self._last_sig = ""
         self.portal_status = ""
         self._adders: dict = {}      # platform -> (add_entities callback, factory)
-        self._known: set = set()     # uids that have entities
+        self._new: dict = {}         # id -> a screen that has Intellect open and is not a panel (kept in memory only)
+        self._ident: dict = {}       # id -> (number, until): screens showing their number
+        self._ears: dict = {}        # id -> callbacks of the open page on that screen
 
     # ----- storage
     async def load(self) -> None:
@@ -314,7 +341,8 @@ class PanelMonitor:
                 "user": p.get("user", ""), "linked": linked, "platform": p.get("platform") or "android", "healerr": p.get("healerr", ""),
                 "frozen": self.frozen(p, now), "page_ago": int(now - _f(p["pg"])) if _f(p.get("pg")) else None,
                 "caps": [c for c in COMMANDS if c in sd.caps and (c == "reload" or p.get("platform") != "ios" or p.get("app") == "quinteca")],
-                "why": self._why(p), "lc": self._lc(p, now), "appver": p.get("appver", ""),
+                "why": self._why(p), "lc": self._lc(p, now), "appver": p.get("appver", ""), "model": p.get("model", ""),
+                "apps": self.app_matches(p, pid), "num": self._num_of(pid, now),
                 **self._extra(p),
             })
         return sorted(out, key=lambda x: x["name"].lower())
@@ -382,41 +410,26 @@ class PanelMonitor:
     async def heartbeat(self, user, body: dict) -> dict:
         now = time.time()
         pid = re.sub(r"[^A-Za-z0-9_-]", "", str(body.get("pid", "")))[:40]
-        name = _clean_name(body.get("name"))
-        if not pid or not name:
-            return {"ok": False, "error": "A panel needs an id and a name"}
+        if not pid or pid == "p-nostore":
+            return {"ok": False, "error": "This browser cannot keep an id, so it cannot be a wall panel"}
         panels = self._data["panels"]
         ua = str(body.get("ua", ""))[:200]
         src = "native" if body.get("src") == "native" else "page"
         app = detect_app(ua, str(body.get("app", "")))
-        isnew = False
         p = panels.get(pid)
         if p is None:
-            if len(panels) >= MAX_PANELS and not any(x.get("name", "").lower() == name.lower() for x in panels.values()):
-                return {"ok": False, "error": f"A home can have {MAX_PANELS} wall panels at most"}
-            twin = next(((k, x) for k, x in panels.items() if x.get("name", "").lower() == name.lower()), None)
-            if twin:
-                # A reinstalled app gets a new id. If it reports with the name of a panel that is gone, it is that panel.
-                if self.status(twin[1], now) != "offline":
-                    return {"ok": False, "error": "That name is already used by a panel that is online"}
-                p = panels.pop(twin[0])
-                _LOGGER.info("Intellect: wall panel %s reports with a new id, taking over", p.get("name"))
-            else:
-                p = {"uid": pid, "created": now, "heals": 0, "heals_total": 0}
-                isnew = True
-            panels[pid] = p
-        # an existing panel keeps the name the server knows (an admin may have renamed it); it is sent back to the panel below
-        was = self.status(p, now) if not isnew else ""
+            return self._hello(user, pid, ua, app, src, body, now)
+        was = self.status(p, now)
         if app and p.get("app") != app:
             if p.get("app"):
                 p["q"] = []
                 p["app_from"] = p["app"]
             p["app"] = app   # moving a panel between the apps keeps its name, id and history
-        if isnew or not p.get("name"):
-            p["name"] = name
         p["platform"] = detect_platform(ua, str(body.get("platform", "")))
         p["ua"] = ua
         p["user"] = getattr(user, "name", "") or ""
+        p["user_id"] = getattr(user, "id", "") or ""
+        p["model"] = detect_model(ua) or p.get("model", "")
         p["vis"] = body.get("vis") is not False
         p["ss"] = bool(body.get("ss"))
         p["err"] = int(_num(body.get("err"), 0, 999) or 0)
@@ -446,22 +459,152 @@ class PanelMonitor:
         st = self.status(p, now)
         if p.get("outage") and st == "online":
             p["outage"], p["heals"], p["healerr"] = False, 0, ""   # only a new heartbeat counts as recovered
-        out: dict = {"ok": True, "name": p["name"], "app": p.get("app", "")}
+        out: dict = {"ok": True, "panel": True, "name": p["name"], "app": p.get("app", "")}
         if src == "native":
             out["cmds"] = [x for x in (p.get("q") or []) if now - x.get("at", 0) < CMD_TTL_S]
         else:
             pq = p.pop("pq", "")
             out["cmd"] = pq if pq == "reload" else ""
-        if isnew:
-            self._add_entities(p["uid"])
         self._signal(p)
-        if isnew:
-            await self._save_now()
-        else:
-            self._save_soon()
+        self._save_soon()
         if was and was != st and self.judging(now):
             self.hass.async_create_task(self.report(force=True))
         return out
+
+    # ----- new screens
+    def _hello(self, user, pid: str, ua: str, app: str, src: str, body: dict, now: float) -> dict:
+        """A device that is not a panel has Intellect open: keep it in the list of new screens."""
+        for k in [k for k, x in self._new.items() if now - x["at"] > NEW_KEEP_S]:
+            self._new.pop(k)
+        if pid not in self._new and len(self._new) >= MAX_NEW:
+            self._new.pop(min(self._new, key=lambda k: self._new[k]["at"]))
+        x = self._new.setdefault(pid, {"first": now})
+        x.update(at=now, ua=ua, app=app or x.get("app", ""), platform=detect_platform(ua, str(body.get("platform", ""))),
+                 kind=detect_kind(ua, body.get("sw")) if src == "page" or "kind" not in x else x["kind"],
+                 model=detect_model(ua) or x.get("model", ""), user=getattr(user, "name", "") or "", user_id=getattr(user, "id", "") or "",
+                 sug=_clean_name(body.get("name")))   # a name from the web address is only a suggestion for the admin
+        return {"ok": True, "panel": False, "name": "", "app": app, **({"cmds": []} if src == "native" else {"cmd": ""})}
+
+    def new_screens(self) -> list:
+        now, rank = time.time(), {"tablet": 0, "phone": 1, "computer": 2}
+        out = [{"id": k, "kind": x["kind"], "model": x["model"], "app": x["app"], "user": x["user"], "ago": int(now - x["at"]), "sug": x["sug"],
+                "num": self._num_of(k, now)} for k, x in self._new.items() if now - x["at"] <= NEW_KEEP_S]
+        return sorted(out, key=lambda x: (rank[x["kind"]], x["ago"] > ONLINE_S, x["id"]))
+
+    def listen(self, pid: str, cb):
+        """The open page on a screen listens here, so it can show its number at once. Returns the function that stops it."""
+        self._ears.setdefault(pid, set()).add(cb)
+
+        def off() -> None:
+            self._ears.get(pid, set()).discard(cb)
+            if not self._ears.get(pid):
+                self._ears.pop(pid, None)
+
+        return off
+
+    def _tell(self, pid: str, event: dict) -> bool:
+        ears = list(self._ears.get(pid, ()))
+        for cb in ears:
+            try:
+                cb(event)
+            except Exception:  # noqa: BLE001 - a screen that just went away
+                _LOGGER.debug("could not reach a screen", exc_info=True)
+        return bool(ears)
+
+    def _num_of(self, pid: str, now: float):
+        n, until = self._ident.get(pid, (None, 0))
+        return n if until > now else None
+
+    def identify(self, pid: str, name: str = "") -> dict:
+        """The screen shows a large number; the admin's page shows the same one."""
+        now = time.time()
+        self._ident = {k: v for k, v in self._ident.items() if v[1] > now and k != pid}
+        n = random.choice([x for x in range(10, 100) if x not in {v[0] for v in self._ident.values()}])
+        if not self._tell(pid, {"do": "number", "n": n, "name": name, "secs": IDENT_S}):
+            return {"ok": False, "error": "That screen is not answering. Open Intellect on it and try again"}
+        self._ident[pid] = (n, now + IDENT_S)
+        return {"ok": True, "num": n}
+
+    def _hide_number(self, pid: str) -> None:
+        self._ident.pop(pid, None)
+        self._tell(pid, {"do": "hide"})
+
+    def _name_error(self, name: str, pid: str = "") -> str:
+        if not name:
+            return "Type a name"
+        if any(k != pid and x.get("name", "").lower() == name.lower() for k, x in self._data["panels"].items()):
+            return "That name is already used by another panel"
+        return ""
+
+    def app_matches(self, x: dict, pid: str = "") -> list:
+        """The Companion app registrations that can be this screen: Android, the same signed-in user, and the same model when both know it."""
+        if x.get("app") != "companion" or x.get("platform") == "ios":
+            return []
+        used = {p.get("notify") for k, p in self._data["panels"].items() if k != pid and p.get("notify")}
+        out = []
+        try:
+            from homeassistant.components.mobile_app.util import get_notify_service
+
+            for e in self.hass.config_entries.async_entries("mobile_app"):
+                d = e.data
+                if str(d.get("os_name", "")).lower() != "android" or d.get("user_id") != x.get("user_id"):
+                    continue
+                svc = get_notify_service(self.hass, d.get("webhook_id", ""))
+                if svc and svc not in used:
+                    out.append({"notify": svc, "name": _clean_name(d.get("device_name")), "model": str(d.get("model", ""))})
+        except Exception:  # noqa: BLE001 - without the mobile_app integration there is nothing to link
+            _LOGGER.debug("could not read the Companion app registrations", exc_info=True)
+        m = str(x.get("model", "")).lower()
+        return [o for o in out if o["model"].lower() == m] or out if m else out
+
+    async def _auto_link(self, pid: str, p: dict) -> None:
+        """Link the Companion app when there is exactly one registration of this user and this model. Otherwise the admin chooses:
+        a command must never go to a device nobody picked, it could be somebody's phone."""
+        c = self.app_matches(p, pid)
+        if len(c) == 1 and p.get("model") and c[0]["model"].lower() == p["model"].lower():
+            p["notify"] = c[0]["notify"]
+            await self.run_command(p, "wake")
+
+    async def add(self, body: dict) -> dict:
+        pid, name = str(body.get("id", "")), _clean_name(body.get("name"))
+        x = self._new.get(pid)
+        if x is None:
+            return {"ok": False, "error": "That screen has gone. Open Intellect on it again"}
+        err = self._name_error(name)
+        if not err and len(self._data["panels"]) >= MAX_PANELS:
+            err = f"A home can have {MAX_PANELS} wall panels at most"
+        if err:
+            return {"ok": False, "error": err}
+        self._new.pop(pid)
+        p = {"uid": pid, "created": time.time(), "heals": 0, "heals_total": 0, "name": name, "vis": True, "pg": x["at"],
+             **{k: x[k] for k in ("app", "platform", "ua", "user", "user_id", "model")}}
+        self._data["panels"][pid] = p
+        self._add_entities(pid)
+        return await self._settled(pid, p)
+
+    async def replace(self, body: dict) -> dict:
+        """Another tablet takes over a panel: its name, its Home Assistant device and its history stay."""
+        pid, new = str(body.get("id", "")), str(body.get("with", ""))
+        x, p = self._new.get(new), self._data["panels"].get(pid)
+        if x is None or p is None:
+            return {"ok": False, "error": "That screen has gone. Open Intellect on it again"}
+        self._new.pop(new)
+        self._data["panels"].pop(pid)
+        for k in ("nat", "q", "pq", "lc", "notify", "healerr", "healed", "battery", "charging", "appver", "err"):
+            p.pop(k, None)
+        p.update(pg=x["at"], vis=True, heals=0, outage=False, **{k: x[k] for k in ("app", "platform", "ua", "user", "user_id", "model")})
+        self._data["panels"][new] = p
+        self._tell(pid, {"do": "check"})
+        return await self._settled(new, p)
+
+    async def _settled(self, pid: str, p: dict) -> dict:
+        self._hide_number(pid)
+        await self._auto_link(pid, p)
+        await self._save_now()
+        self._signal(p)
+        self._tell(pid, {"do": "check"})
+        self.hass.async_create_task(self.report(force=True))
+        return {"ok": True, "added": pid}
 
     # ----- admin actions
     async def notify(self, target: str, message: str, data: dict) -> str:
@@ -473,6 +616,8 @@ class PanelMonitor:
             return ""
         except Exception as err:  # noqa: BLE001 - a tablet that cannot be reached must not break the loop
             _LOGGER.warning("Intellect: %s to %s failed: %s", message, target, err)
+            if "local push" in str(err):
+                return "The Home Assistant app on the tablet is not connected"
             return (str(err)[:120] or type(err).__name__)
 
     async def run_command(self, p: dict, cmd: str, args: dict | None = None) -> tuple:
@@ -520,24 +665,38 @@ class PanelMonitor:
             return {"ok": True}
         if act == "refresh":
             return {"ok": True}
+        if act == "add":
+            return await self.add(body)
+        if act == "replace":
+            return await self.replace(body)
         p = self._data["panels"].get(pid)
+        if act == "number":
+            return self.identify(pid, p["name"] if p else "") if p or pid in self._new else {"ok": False, "error": "Unknown screen"}
+        if act == "hide":
+            self._hide_number(pid)
+            return {"ok": True}
         if p is None:
             return {"ok": False, "error": "Unknown panel"}
         if act == "link":
             n = str(body.get("notify", ""))
-            p["notify"] = n if n in self.notify_targets() else ""
+            if n and n not in [c["notify"] for c in self.app_matches(p, pid)]:
+                return {"ok": False, "error": "That is not one of this panel's apps"}
+            p["notify"], p["healerr"] = n, ""
+            if n:
+                await self.run_command(p, "wake")
         elif act == "rename":
             new = _clean_name(body.get("name"))
-            if not new:
-                return {"ok": False, "error": "Type a name"}
-            if any(k != pid and x.get("name", "").lower() == new.lower() for k, x in self._data["panels"].items()):
-                return {"ok": False, "error": "That name is already used by another panel"}
+            err = self._name_error(new, pid)
+            if err:
+                return {"ok": False, "error": err}
             p["name"] = new
             self._rename_device(p["uid"], new)
         elif act == "forget":
             self._remove_entities(p["uid"])
             self._data["panels"].pop(pid, None)
             await self._save_now()
+            self._tell(pid, {"do": "check"})   # still open? then it goes back to the new screens
+            self.hass.async_create_task(self.report(force=True))
             return {"ok": True}
         elif act == "cmd":
             ok, err = await self.run_command(p, str(body.get("cmd", "")), body.get("args") if isinstance(body.get("args"), dict) else {})

@@ -83,7 +83,7 @@ If you use the old `onBackPressed()` override, call the same JavaScript there.
 
 Home Assistant monitors every wall screen (Settings, Wall panels). For the Quinteca app the **native side** reports, so a frozen page cannot hide, and Home Assistant sends the app a fixed list of commands. Nothing of this needs a Google push service.
 
-**Open Intellect with the panel name:** `https://<home-assistant>/intellect?panel=Kitchen&app=quinteca&pid=<stable id>`. The page stores the name, the app and the id. The id must stay the same as long as the app is installed (keep it in the app's own storage). A device without a panel name is not a wall panel and never reports.
+**Open Intellect with the panel name:** `https://<home-assistant>/intellect?panel=Kitchen&app=quinteca&pid=<stable id>`. The page stores the app and the id. The id must stay the same as long as the app is installed (keep it in the app's own storage). The name is only a suggestion and may be left out: an admin adds the screen and names it in Settings, Wall panels. Until then the answer to a heartbeat says `"panel": false` and `cmds` is empty; keep sending it.
 
 **Heartbeat, every 60 seconds, from the app's foreground service** (signed in as the normal, non-admin Home Assistant user, with its access token):
 
