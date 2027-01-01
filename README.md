@@ -36,4 +36,6 @@ Nothing is typed on the tablet. Phones and computers are listed apart under **Ot
 
 - **Show number** tells you which panel is which. **Replace tablet** gives a new tablet the name and history of the old one. **Remove** is final: a removed tablet goes back to New screens if Intellect is still open on it.
 - **Companion app:** Intellect links it by itself when exactly one app of the same user and model is registered. Otherwise it asks you to choose. For waking to work, set on the tablet: Settings, Companion app, Servers, **Persistent connection: Always**; Android Settings, Apps, Home Assistant: battery **Unrestricted** and **Display over other apps** allowed.
+- **Controls**, per panel: hide the Home Assistant menu (sidebar), and brightness by time of day. They are kept in Home Assistant and sent again when the tablet comes back, so a restart never loses them. Brightness needs the Companion app and its Android permission **Modify system settings**; the tablet asks for it the first time. **Use these settings on every panel** copies them.
+- A newly linked tablet gets the wall settings by itself: screen stays on, connection always open.
 - **Quinteca alerts:** fill in the **Site code** and **Portal key** once per home.

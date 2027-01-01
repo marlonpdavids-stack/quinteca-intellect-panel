@@ -34,6 +34,7 @@ CMD_TTL_S = 300       # a command the app never took is dropped after 5 minutes
 MAX_PANELS = 20
 MAX_NEW = 30          # new screens kept at most
 NEW_KEEP_S = 86400    # a new screen not heard from for a day is dropped
+RETRY_S = 300         # settings a tablet did not take are sent again after 5 minutes
 IDENT_S = 90          # how long a screen shows its number
 DEFAULT_PORTAL = "https://portal.quinteca.com"
 
@@ -119,6 +120,34 @@ def detect_kind(ua: str, width) -> str:
     return "computer"
 
 
+# The settings of a panel. They are kept here and sent again whenever the tablet comes back, so a restart or a reset app setting
+# never leaves a wall screen with the wrong ones.
+SETTINGS = {"side": False, "auto": False, "day": 80, "night": 15, "from": "22:00", "to": "07:00"}
+
+
+def clean_settings(new: dict, old: dict | None = None) -> dict:
+    """side: hide the sidebar. auto: Intellect sets the brightness: day, night, and when the night starts and ends."""
+    out = {**SETTINGS, **(old or {})}
+    for k in ("side", "auto"):
+        if isinstance(new.get(k), bool):
+            out[k] = new[k]
+    for k in ("day", "night"):
+        v = _num(new.get(k), 1, 100)   # never 0: a black screen looks broken
+        if v is not None:
+            out[k] = int(v)
+    for k in ("from", "to"):
+        if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(new.get(k, ""))):
+            out[k] = new[k]
+    return out
+
+
+def level_at(st: dict, hm: str) -> int:
+    """The brightness that belongs to a time of day ("23:15"). The night may run past midnight."""
+    a, b = st["from"], st["to"]
+    night = (a <= hm < b) if a < b else (hm >= a or hm < b) if a > b else False
+    return st["night"] if night else st["day"]
+
+
 # ---------------------------------------------------------------- senders
 class Sender:
     """How a command reaches a panel. Each sender says which commands it supports."""
@@ -175,7 +204,8 @@ class CompanionSender(Sender):
         if cmd == "show":
             return await mon.notify(n, "command_webview", {"command": "/" + PANEL_PATH})
         if cmd == "brightness":
-            return await mon.notify(n, "command_screen_brightness_level", {"command": int(round(args["level"] * 255 / 100))})
+            # Android's own automatic brightness would change it back at once
+            return await mon.notify(n, "command_auto_screen_brightness", {"command": "turn_off"}) or await mon.notify(n, "command_screen_brightness_level", {"command": int(round(args["level"] * 255 / 100))})
         if cmd == "apply":
             for msg, data in WALL_SETTINGS:
                 err = await mon.notify(n, msg, data)
@@ -342,8 +372,8 @@ class PanelMonitor:
                 "frozen": self.frozen(p, now), "page_ago": int(now - _f(p["pg"])) if _f(p.get("pg")) else None,
                 "caps": [c for c in COMMANDS if c in sd.caps and (c == "reload" or p.get("platform") != "ios" or p.get("app") == "quinteca")],
                 "why": self._why(p), "lc": self._lc(p, now), "appver": p.get("appver", ""), "model": p.get("model", ""),
-                "apps": self.app_matches(p, pid), "num": self._num_of(pid, now),
-                **self._extra(p),
+                "apps": self.app_matches(p, pid), "num": self._num_of(pid, now), "set": clean_settings(p.get("set") or {}), "kiosk": bool(p.get("kiosk")),
+                "seterr": p.get("seterr", ""), **self._extra(p),
             })
         return sorted(out, key=lambda x: x["name"].lower())
 
@@ -459,12 +489,17 @@ class PanelMonitor:
         st = self.status(p, now)
         if p.get("outage") and st == "online":
             p["outage"], p["heals"], p["healerr"] = False, 0, ""   # only a new heartbeat counts as recovered
+            p.pop("done", None)   # it may have restarted: send its settings again
+            p.pop("tried_for", None)
         out: dict = {"ok": True, "panel": True, "name": p["name"], "app": p.get("app", "")}
         if src == "native":
             out["cmds"] = [x for x in (p.get("q") or []) if now - x.get("at", 0) < CMD_TTL_S]
         else:
             pq = p.pop("pq", "")
             out["cmd"] = pq if pq == "reload" else ""
+            p["kiosk"] = body.get("kiosk") is True
+            out["side"] = bool((p.get("set") or {}).get("side"))
+            out["ear"] = pid in self._ears   # not listening (any more)? then the page connects again
         self._signal(p)
         self._save_soon()
         if was and was != st and self.judging(now):
@@ -483,7 +518,7 @@ class PanelMonitor:
                  kind=detect_kind(ua, body.get("sw")) if src == "page" or "kind" not in x else x["kind"],
                  model=detect_model(ua) or x.get("model", ""), user=getattr(user, "name", "") or "", user_id=getattr(user, "id", "") or "",
                  sug=_clean_name(body.get("name")))   # a name from the web address is only a suggestion for the admin
-        return {"ok": True, "panel": False, "name": "", "app": app, **({"cmds": []} if src == "native" else {"cmd": ""})}
+        return {"ok": True, "panel": False, "name": "", "app": app, **({"cmds": []} if src == "native" else {"cmd": "", "side": False, "ear": pid in self._ears})}
 
     def new_screens(self) -> list:
         now, rank = time.time(), {"tablet": 0, "phone": 1, "computer": 2}
@@ -563,7 +598,14 @@ class PanelMonitor:
         c = self.app_matches(p, pid)
         if len(c) == 1 and p.get("model") and c[0]["model"].lower() == p["model"].lower():
             p["notify"] = c[0]["notify"]
-            await self.run_command(p, "wake")
+            await self._linked(p)
+
+    async def _linked(self, p: dict) -> None:
+        """A new link: give the tablet the wall settings (screen stays on, connection stays open), then wake it to see that it answers."""
+        err = await sender_of(p).send(self, p, "apply", {}) if "apply" in sender_of(p).caps else ""
+        p["walled"] = not err
+        p.pop("done", None)
+        await self.run_command(p, "wake")
 
     async def add(self, body: dict) -> dict:
         pid, name = str(body.get("id", "")), _clean_name(body.get("name"))
@@ -590,7 +632,7 @@ class PanelMonitor:
             return {"ok": False, "error": "That screen has gone. Open Intellect on it again"}
         self._new.pop(new)
         self._data["panels"].pop(pid)
-        for k in ("nat", "q", "pq", "lc", "notify", "healerr", "healed", "battery", "charging", "appver", "err"):
+        for k in ("nat", "q", "pq", "lc", "notify", "healerr", "healed", "battery", "charging", "appver", "err", "done", "tried_for", "seterr", "walled", "kiosk"):
             p.pop(k, None)
         p.update(pg=x["at"], vis=True, heals=0, outage=False, **{k: x[k] for k in ("app", "platform", "ua", "user", "user_id", "model")})
         self._data["panels"][new] = p
@@ -683,7 +725,15 @@ class PanelMonitor:
                 return {"ok": False, "error": "That is not one of this panel's apps"}
             p["notify"], p["healerr"] = n, ""
             if n:
-                await self.run_command(p, "wake")
+                await self._linked(p)
+        elif act == "set":
+            new = body.get("set") if isinstance(body.get("set"), dict) else {}
+            for k, x in ([*self._data["panels"].items()] if body.get("all") else [(pid, p)]):
+                x["set"] = clean_settings(new, x.get("set"))
+                x.pop("done", None)
+                x.pop("tried_for", None)
+                self._tell(k, {"do": "side", "on": x["set"]["side"]})
+                await self._settle(x, time.time())
         elif act == "rename":
             new = _clean_name(body.get("name"))
             err = self._name_error(new, pid)
@@ -721,6 +771,7 @@ class PanelMonitor:
                 if st != "online":
                     p["outage"] = True
                 await self._heal(p, st, now)
+                await self._settle(p, now)
             except Exception:  # noqa: BLE001 - one broken panel must never stop the others
                 _LOGGER.exception("Intellect: checking wall panel %s failed", p.get("name"))
         self._save_soon()
@@ -756,6 +807,29 @@ class PanelMonitor:
         cid = p.pop("_cid", "")
         p["lc"] = {"id": cid, "cmd": cmd, "at": now, "state": "failed" if err else "sent", "err": err, "auto": True}
         p["healerr"] = err   # the reason, when the command failed
+
+    # ----- the settings of a panel
+    def _hm(self) -> str:
+        from homeassistant.util import dt as dt_util
+
+        return dt_util.now().strftime("%H:%M")
+
+    async def _settle(self, p: dict, now: float) -> None:
+        """Send the brightness that belongs to this moment, once, and again after the tablet was away or did not take it."""
+        st, sd = clean_settings(p.get("set") or {}), sender_of(p)
+        if not st["auto"] or "brightness" not in sd.caps or p.get("platform") == "ios" or self.status(p, now) == "offline":
+            p["seterr"] = "" if not st["auto"] else p.get("seterr", "")
+            return
+        want = level_at(st, self._hm())
+        if p.get("done") == want or now - _f(p.get("tried")) < RETRY_S and p.get("tried_for") == want:
+            return
+        p["tried"], p["tried_for"] = now, want
+        p["_cid"] = uuid.uuid4().hex[:10]
+        err = await sd.send(self, p, "brightness", {"level": want})
+        p.pop("_cid", None)
+        p["seterr"] = err
+        if not err:
+            p["done"] = want
 
     # ----- to Quinteca
     async def report(self, force: bool = False) -> None:

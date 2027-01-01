@@ -69,6 +69,7 @@ class QuintPush:
         try:   # Home Assistant's own notifications (the bell of Home Assistant) also go to the phone
             from homeassistant.components import persistent_notification as pn
 
+            @callback   # without it this runs outside Home Assistant's loop and the alert is lost
             def _pn(update_type: Any, notifications: dict[str, Any]) -> None:
                 if getattr(update_type, "value", update_type) != "added":
                     return

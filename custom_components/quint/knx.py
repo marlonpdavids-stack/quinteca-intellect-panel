@@ -363,7 +363,10 @@ class QuintKnx:
         if self._hass.is_running:
             self._hass.async_create_task(self.async_sync())
         else:
-            self._hass.bus.async_listen_once("homeassistant_started", lambda _e: self._hass.async_create_task(self.async_sync()))
+            async def _started(_event) -> None:   # a plain function would run outside Home Assistant's loop, where the sync fails
+                await self.async_sync()
+
+            self._hass.bus.async_listen_once("homeassistant_started", _started)
 
     def stop(self) -> None:
         if self._unsub:

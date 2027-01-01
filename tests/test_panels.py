@@ -79,6 +79,27 @@ class Panels(unittest.IsolatedAsyncioTestCase):
         K = P.detect_kind; self.assertEqual([K(TAB, 800), K(TAB, 360), K("iPhone", 390), K("Windows", 1080), K("x Android 14; K) Mobile", None)], ["tablet", "phone", "phone", "computer", "phone"])
         self.assertEqual([P.detect_model(TAB), P.detect_model("(Linux; Android 10; K) x")], ["SM-X210", ""])
 
+    async def test_settings(self):
+        one = {"notify": "mobile_app_t", "name": "T", "model": "SM-X210"}; m = Mon([one]); m.hm = "12:00"; m._hm = lambda: m.hm
+        await self.hi(m, "a"); await self.act(m, action="add", id="a", name="Hall"); p = m._data["panels"]["a"]
+        self.assertEqual([x[1] for x in m.sent], ["command_persistent_connection", "command_screen_on", "command_screen_off_timeout", "command_webview", "command_screen_on", "command_webview"])
+        m.sent.clear(); await m._tick(); self.assertEqual(m.sent, [], "nothing is changed until it is switched on")
+        got = []; m.listen("a", got.append); await self.act(m, action="set", id="a", set={"side": True, "auto": True, "day": 70, "night": 0, "from": "23:00", "to": "25:00"})
+        self.assertEqual(p["set"], {"side": True, "auto": True, "day": 70, "night": 1, "from": "23:00", "to": "07:00"}); self.assertEqual(got[-1], {"do": "side", "on": True})
+        B = lambda: [x[1] for x in m.sent].count("command_screen_brightness_level")
+        self.assertEqual(B(), 1); await m._tick(); self.assertEqual(B(), 1, "once"); m.hm = "23:30"; await m._tick(); self.assertEqual(B(), 2); m.hm = "07:00"; await m._tick(); self.assertEqual(B(), 3)
+        self.assertTrue((await self.hi(m, "a"))["side"]); p["outage"] = True; await self.hi(m, "a"); await m._tick(); self.assertEqual(B(), 4, "again after the tablet was away")
+        async def no(t, msg, data): m.sent.append((t, msg)); return "no permission"
+        m.notify = no; m.hm = "23:30"; m.sent.clear(); await m._tick(); await m._tick(); self.assertEqual(len(m.sent), 1, "a refusal is not repeated every minute"); self.assertEqual(m.listing()[0]["seterr"], "no permission")
+        p["tried"] -= 400; await m._tick(); self.assertEqual(len(m.sent), 2)
+        await self.hi(m, "b"); await self.act(m, action="add", id="b", name="Two"); await self.act(m, action="set", id="a", set=p["set"], all=True); self.assertTrue(m._data["panels"]["b"]["set"]["side"])
+
+    def test_level(self):
+        s = P.clean_settings({"day": 80, "night": 10, "from": "22:00", "to": "07:00"})
+        self.assertEqual([P.level_at(s, t) for t in ("21:59", "22:00", "03:00", "06:59", "07:00")], [80, 10, 10, 10, 80])
+        s.update({"from": "01:00", "to": "05:00"}); self.assertEqual([P.level_at(s, t) for t in ("00:59", "01:00", "05:00")], [80, 10, 80])
+        s["to"] = "01:00"; self.assertEqual(P.level_at(s, "01:00"), 80)
+
     async def test_only_panels_are_watched(self):
         m = Mon([{"notify": "mobile_app_t", "name": "T", "model": "SM-X210"}]); await self.hi(m, "a"); m._new["a"]["at"] -= 4000; await m._tick(); self.assertEqual(m.sent, [])
         await self.hi(m, "a"); await self.act(m, action="add", id="a", name="Hall"); m.sent.clear(); m._data["panels"]["a"]["pg"] -= 400; m._data["panels"]["a"]["healed"] = 0
