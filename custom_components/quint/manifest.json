@@ -9,10 +9,10 @@
     "panel_custom",
     "websocket_api"
   ],
-  "documentation": "https://github.com/Moiz6649/Intellect-dashboard",
+  "documentation": "https://github.com/marlonpdavids-stack/quinteca-intellect-panel",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/Moiz6649/Intellect-dashboard/issues",
+  "issue_tracker": "https://github.com/marlonpdavids-stack/quinteca-intellect-panel/issues",
   "requirements": [],
   "version": "1.143.0",
   "after_dependencies": [
