@@ -1,0 +1,51 @@
+Quinteca 3D is based on NeonPlan 3D by Mastershort (https://github.com/Mastershort/neonplan3d),
+used under the MIT licence (see LICENSE). The display name was changed to Quinteca; the original
+copyright notice stays in LICENSE.
+
+Quint v1.43.0 patched neonplan3d-3d.js so floors, walls and furniture can take colours from
+globalThis.__qcol (set by the Quint panel). Without it the file draws exactly as before.
+
+Quint v1.48.0 also patched the themed material shader (function Qe) so, when globalThis.__qcol.real is set,
+the light look draws terracotta roof tiles, wood-plank and tile floors, soft wall shading and fine outlines.
+Without it the file draws as before.
+
+Quint v1.49.0 changed neonplan3d.js (the "Extensions" tab and the shop gift pop-up were removed) and
+neonplan3d-editor.js (the page behind "Import" now only imports furniture packs, modules and 3D models; the
+teaser under the furniture library points to it). quint-models.js is new Quint code (converts GLB/GLTF/OBJ/STL
+files into furniture parts in the browser). neon3d/builtin/quint.furniture.json is a furniture pack made by
+Quint and signed with Quint's own key (see PACK_PUBLIC_KEYS in packs.py); packs.py also accepts unsigned
+furniture of the user's own ("own.*" ids: furniture only, no Pro features, no code).
+
+Quint v1.50.0 patched neonplan3d-3d.js further: (1) the reach and fall-off of a lamp's light on floors and walls
+(functions W2 and F0, helper qcPw) shrink to a pool around the lamp when globalThis.__qcol.pool is set; (2) the
+wall shader (function ai) cuts the walls that face the camera low, with solid caps, instead of drawing them as glass
+when globalThis.__qcol.cut is set. Without these flags the file draws as before.
+
+Quint v1.53.0 added a "world" to neonplan3d-3d.js (functions qcWFrame, qcWBuild, qcWStep, qcWTint, qcWFit, qcWDrop,
+hooked into placeGround, fit, render and dispose): when globalThis.__qcol.world is set, the house stands on a plot
+of land with a road in front, a driveway to the main door (found from the plan's exterior doors), a front garden
+(fence, hedge, flower beds, trees, lamps, mailbox, bench), cars on the road, clouds with shadows, lamps that light at
+night and fireflies. It changes its colours with globalThis.__qcol.sky (the sun's height, set by Quint). Without
+the flag the file draws as before. quint-sky.js is new Quint code (the animated sky behind the house).
+
+Quint v1.53.1: the scripts of the 3D house (neonplan3d.js, neonplan3d-editor.js) now load their sibling scripts with the
+same ?v= address they were loaded with themselves (it used to be a fixed fingerprint per file), and neon.py computes
+that address from every script of the folder, so an updated engine is never served from the browser's old copy. The
+world got a very large lawn around the plot that fades out at its edge, and the sky behind it turns with the camera.
+
+Quint v1.54.0: the world of neonplan3d-3d.js was redrawn after a photo reference: a striped lawn, a stone terrace around the house,
+a dark porch and a stone path to the main door, clipped hedges, potted shrubs, flower beds, lamps and smooth, dense trees
+(oak, round crown, conifer). The road, the cars, the 3D clouds and the picket fence were removed, and the world is not drawn
+in the plan editor any more. The live sky lost its clouds and birds.
+
+Quint v1.55.0: the world of neonplan3d-3d.js no longer moves (no swaying trees, no fireflies) and got a smoother meadow
+around the plot (a soft, patchy lawn texture that fades into the horizon) and the white picket fence back around the lawn.
+The Live background option, the Land and road switch and the Moving sky switch were removed from Quint.
+
+Quint v1.56.0: a "Lawn and house plot" switch in Quint shows or hides the whole world of the engine (lawn, terrace, path, fence and garden), so the house stands alone on the chosen background.
+
+Quint v1.57.0: a new picture quality "ultra" in neonplan3d-3d.js (makeRenderer draws at 2 to 3 times the screen resolution, then the browser shrinks it, which is a supersampling anti-aliasing). The world got a fine grass texture on the lawn and soft shadows of the house and trees that follow the sun height and the hour.
+
+Quint v1.58.0: the world of neonplan3d-3d.js has a studio style (a dark slab with a stone kerb under the lawn, a deeper green lawn, a dense hedge round the plot, no picket fence and no outer field) that Quint turns on with its new Studio background.
+
+Quint v1.58.1: neonplan3d-3d.js fits the plot less tightly on a tall phone screen (the house comes first).

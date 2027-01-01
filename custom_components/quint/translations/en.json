@@ -1,0 +1,6 @@
+{
+  "config": {
+    "step": {"user": {"title": "Intellect", "description": "Adds the Intellect dashboard to your sidebar.", "data": {"title": "Dashboard title"}}},
+    "abort": {"single_instance_allowed": "Intellect is already configured."}
+  }
+}
